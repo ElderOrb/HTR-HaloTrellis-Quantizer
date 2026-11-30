@@ -62,8 +62,37 @@ def prep_H(H, W, damp=0.01):
 
 
 @torch.no_grad()
+def apply_gptaq_shift(W, H_hat, cross_delta, beta=0.5, damp=0.01):
+    """Closed-form GPTAQ (ICML 2025) damped asymmetric target compensation.
+
+    Minimizes ||W_hat X_hat - W X||_F^2 by shifting the target matrix prior to
+    quantization:
+        W_eff = W + beta * (W @ cross_delta) @ (H_hat + lambda * I)^(-1)
+    where H_hat = X_hat^T X_hat and cross_delta = (X - X_hat)^T X_hat.
+    When beta == 0.0, returns W unchanged.
+    """
+    if beta == 0.0:
+        return W
+    if not (0.0 <= beta <= 1.0):
+        raise ValueError(f"beta must be in [0, 1], got {beta}")
+    Wf = W.double()
+    Hd = 0.5 * (H_hat.double() + H_hat.double().T)
+    dead = torch.diag(Hd) <= 0
+    Hd[dead, dead] = 1.0
+    reg = damp * torch.diag(Hd).mean().clamp_min(1e-12)
+    Hd = Hd + reg * torch.eye(Hd.shape[0], device=Hd.device, dtype=Hd.dtype)
+    cd = cross_delta.double().to(Hd.device)
+    cd[:, dead] = 0.0
+    rhs = (Wf.to(Hd.device) @ cd).T  # [n, m]
+    L = torch.linalg.cholesky(Hd)
+    delta_T = torch.cholesky_solve(rhs, L)  # [n, m]
+    W_eff = Wf.to(Hd.device) + float(beta) * delta_T.T
+    return W_eff.to(dtype=W.dtype, device=W.device)
+
+
+@torch.no_grad()
 def encode_group(jobs, K, seed=1234, shared_su=True, damp=0.01, max_batch=1024, log=None,
-                 *, scale_refit=False, refit_row_batch=128, seam="htr"):
+                 *, scale_refit=False, refit_row_batch=128, seam="htr", intra_block_curv=False):
     """Encode jobs sharing n; optional fixed-path FP16 scale refit is default-off.
 
     seam: tail-biting seam rule for every trellis block, 'htr' (default, unchanged) or opt-in 'qtip'
@@ -97,7 +126,9 @@ def encode_group(jobs, K, seed=1234, shared_su=True, damp=0.01, max_batch=1024, 
         Cblk = C.view(nb, 16, nb, 16).diagonal(dim1=0, dim2=2).permute(2, 0, 1)
         Binv = torch.linalg.inv(Cblk)
         Lb = torch.einsum("ikj,kjl->ikl", C.view(n, nb, 16), Binv).reshape(n, n).float()
-        P.append(dict(Wt=Wt.float(), rs=rs, Lb=Lb, su=su, sv=sv, Q=torch.zeros_like(Wt, dtype=torch.float32),
+        c_diag2 = Cblk.diagonal(dim1=1, dim2=2).pow(2).float().clamp(min=1e-12) if intra_block_curv else None
+        P.append(dict(Wt=Wt.float(), rs=rs, Lb=Lb, c_diag2=c_diag2, su=su, sv=sv,
+                      Q=torch.zeros_like(Wt, dtype=torch.float32),
                       F=torch.zeros_like(Wt, dtype=torch.float32), S=torch.zeros((m // 16, nb, 256), dtype=torch.int64,
                                                                                 device=W.device)))
     for k in range(nb - 1, -1, -1):
@@ -106,7 +137,11 @@ def encode_group(jobs, K, seed=1234, shared_su=True, damp=0.01, max_batch=1024, 
         for p in P:
             tgt = p["Wt"][:, sl] + p["F"][:, sl]
             xs.append((tgt / p["rs"][:, None]).reshape(-1, 256))
-            ws.append((p["rs"][:, None] ** 2).expand(-1, 16).contiguous().reshape(-1, 256))
+            if intra_block_curv:
+                w_blk = (p["rs"][:, None] ** 2) * p["c_diag2"][k][None, :]
+            else:
+                w_blk = (p["rs"][:, None] ** 2).expand(-1, 16)
+            ws.append(w_blk.contiguous().reshape(-1, 256))
             sizes.append(tgt.shape[0])
         X = torch.cat(xs)
         Wg = torch.cat(ws)

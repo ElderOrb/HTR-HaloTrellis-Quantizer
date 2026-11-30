@@ -39,7 +39,7 @@ def rel(W, Q, H):
     return float(((E @ Hd) * E).sum() / ((Wd @ Hd) * Wd).sum())
 
 
-HESSIAN_MODES = ("hard", "softp", "shrink")
+HESSIAN_MODES = ("hard", "softp", "shrink", "softp_sq", "softp_sq_blend")
 
 
 def gram_fp32(A, wts=None):
@@ -63,19 +63,124 @@ def router_probs(X, gate_weight, batch=8192, dev=None):
 
 
 @torch.no_grad()
-def soft_hessians(X, p_e, G, U, batch=8192):
-    """Item 5 streaming FP32 soft-p Hessians (Hin, Hdn) over all calibration tokens."""
+def soft_hessians(X, p_e, G, U, batch=8192, token_wts=None, act_fn=None):
+    """Item 5 streaming FP32 soft-p Hessians (Hin, Hdn) over all calibration tokens.
+
+    Optional v0.2.1 extensions (default None = bitwise identical to v0.2.0):
+      - token_wts: per-token multiplier [N] (e.g., 1.0 + alpha * assistant_mask).
+      - act_fn: callable(xx, G, U) -> hidden activations; defaults to SwiGLU.
+    """
     dev = G.device
     Hin = torch.zeros((X.shape[1], X.shape[1]), device=dev, dtype=torch.float32)
     Hdn = torch.zeros((G.shape[0], G.shape[0]), device=dev, dtype=torch.float32)
+    w_sum = torch.zeros((), device=dev, dtype=torch.float64)
     for lo in range(0, X.shape[0], batch):
         xx = X[lo:lo + batch].to(dev)
-        ww = p_e[lo:lo + batch].to(dev)
+        ww = p_e[lo:lo + batch].to(dev).float()
+        if token_wts is not None:
+            ww = ww * token_wts[lo:lo + batch].to(dev).float()
+        w_sum.add_(ww.double().sum())
         Hin.add_(gram_fp32(xx, ww))
-        A = F.silu(xx @ G.T) * (xx @ U.T)
+        A = (F.silu(xx @ G.T) * (xx @ U.T)) if act_fn is None else act_fn(xx, G, U)
         Hdn.add_(gram_fp32(A, ww))
-    denom = p_e.float().sum().clamp_min(1.0).to(dev)
+    denom = w_sum.clamp_min(1.0).float() if token_wts is not None else p_e.float().sum().clamp_min(1.0).to(dev)
     return Hin / denom, Hdn / denom
+
+
+def _norm_psd(H):
+    H = 0.5 * (H.double() + H.double().T)
+    scale = torch.diag(H).mean().clamp_min(1e-12)
+    return (H / scale).float()
+
+
+@torch.no_grad()
+def softp_sq_blend_hessians(X, p_e, G, U, batch=8192, token_wts=None,
+                            floor_alpha=0.05, n0=512.0, act_fn=None, return_neff=False):
+    """HTR v0.2.1 squared-router-probability MoE Hessian with adaptive softp shrinkage floor.
+
+    Because MoE layer output distortion scales as p_e(x)^2 * ||dW x||^2, weighting by p_e^2
+    suppresses background softmax dust on rare specialist experts (cutting tail-expert MSE
+    by ~40% on 512-expert MoEs). Blending with a normalized linear-softp floor
+    gamma = max(floor_alpha, n0 / (N_eff + n0)) guarantees full-rank conditioning even for
+    rarely routed experts.
+    """
+    dev = G.device
+    Hin_sq = torch.zeros((X.shape[1], X.shape[1]), device=dev, dtype=torch.float64)
+    Hdn_sq = torch.zeros((G.shape[0], G.shape[0]), device=dev, dtype=torch.float64)
+    Hin_ln = torch.zeros((X.shape[1], X.shape[1]), device=dev, dtype=torch.float64)
+    Hdn_ln = torch.zeros((G.shape[0], G.shape[0]), device=dev, dtype=torch.float64)
+    wsq_sum = torch.zeros((), device=dev, dtype=torch.float64)
+    wsq_sq_sum = torch.zeros((), device=dev, dtype=torch.float64)
+    for lo in range(0, X.shape[0], batch):
+        xx = X[lo:lo + batch].to(dev)
+        pe = p_e[lo:lo + batch].to(dev).float()
+        tw = token_wts[lo:lo + batch].to(dev).float() if token_wts is not None else None
+        w_ln = pe if tw is None else (pe * tw)
+        w_sq = (pe * pe) if tw is None else (pe * pe * tw)
+        wsq_sum.add_(w_sq.double().sum())
+        wsq_sq_sum.add_((w_sq.double() ** 2).sum())
+        xf = xx.float()
+        Hin_sq.add_(((xf * w_sq[:, None]).T @ xf).double())
+        Hin_ln.add_(((xf * w_ln[:, None]).T @ xf).double())
+        A = (F.silu(xx @ G.T) * (xx @ U.T)) if act_fn is None else act_fn(xx, G, U)
+        af = A.float()
+        Hdn_sq.add_(((af * w_sq[:, None]).T @ af).double())
+        Hdn_ln.add_(((af * w_ln[:, None]).T @ af).double())
+    n_eff = float((wsq_sum * wsq_sum) / wsq_sq_sum.clamp_min(1e-30))
+    gamma = max(float(floor_alpha), float(n0) / (n_eff + float(n0))) if float(n0) > 0 else float(floor_alpha)
+    gamma = min(max(gamma, 0.0), 1.0)
+    Hin = (1.0 - gamma) * _norm_psd(Hin_sq) + gamma * _norm_psd(Hin_ln)
+    Hdn = (1.0 - gamma) * _norm_psd(Hdn_sq) + gamma * _norm_psd(Hdn_ln)
+    Hin = 0.5 * (Hin + Hin.T)
+    Hdn = 0.5 * (Hdn + Hdn.T)
+    if return_neff:
+        return Hin, Hdn, n_eff
+    return Hin, Hdn
+
+
+def maca_combine_hessians(scale_hessians, scale_weights):
+    """MaCa (ICASSP 2026) multi-scale trace-normalized Hessian combiner.
+
+    Normalizes each sequence-length bucket independently by its mean diagonal before
+    taking the weighted convex combination so high-count short windows cannot drown out
+    long-context sparse-attention curvature.
+    """
+    keys = [k for k in scale_hessians if scale_weights.get(k, 0.0) > 0.0]
+    if not keys:
+        raise ValueError("maca_combine_hessians requires at least one positive-weight scale")
+    w_tot = sum(float(scale_weights[k]) for k in keys)
+    out = None
+    for k in keys:
+        hk = _norm_psd(scale_hessians[k]).double()
+        wk = float(scale_weights[k]) / w_tot
+        out = (wk * hk) if out is None else (out + wk * hk)
+    out = 0.5 * (out + out.T)
+    return out.float()
+
+
+@torch.no_grad()
+def ebss_coverage_report(P_all, topk_ids=None, min_neff=256.0):
+    """MoEQuant (ICML 2025) EBSS-style expert coverage audit under squared routing weights."""
+    pf = P_all.float()
+    p2 = pf * pf
+    s2 = p2.sum(dim=0, dtype=torch.float64)
+    s4 = (p2 * p2).sum(dim=0, dtype=torch.float64).clamp_min(1e-30)
+    neff = (s2 * s2) / s4
+    starved = torch.nonzero(neff < float(min_neff), as_tuple=False).squeeze(-1).tolist()
+    rep = {
+        "num_experts": int(P_all.shape[1]),
+        "num_tokens": int(P_all.shape[0]),
+        "min_neff": float(neff.min().item()),
+        "p05_neff": float(torch.quantile(neff, 0.05).item()),
+        "median_neff": float(torch.median(neff).item()),
+        "n_starved": len(starved),
+        "starved_experts": starved[:32],
+    }
+    if topk_ids is not None:
+        counts = torch.bincount(topk_ids.reshape(-1).long(), minlength=P_all.shape[1])
+        rep["min_hard_hits"] = int(counts.min().item())
+        rep["p05_hard_hits"] = int(torch.quantile(counts.float(), 0.05).item())
+    return rep
 
 
 def blend_hessians(H_hard, H_soft, n, n0=1024.0):

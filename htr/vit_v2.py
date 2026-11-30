@@ -179,8 +179,9 @@ torch::Tensor backtrack_full(torch::Tensor bp, torch::Tensor s_end, int64_t T, i
   return states;
 }
 
-#if defined(__HIP_PLATFORM_AMD__)
+#if defined(__HIP_PLATFORM_AMD__) || defined(__CUDACC__)
 __device__ __forceinline__ int coop_ph(int a, int sh) { return sh ? (a ^ (a >> sh)) : a; }
+#if defined(__HIP_PLATFORM_AMD__)
 template <int MSK, int DPP> __device__ __forceinline__ int coop_xchg(int v) {
   if constexpr (DPP == 0) return __shfl_xor(v, MSK);
   else if constexpr (MSK < 16) return __builtin_amdgcn_update_dpp(0, v, 0x160 | MSK, 0xF, 0xF, false);
@@ -192,6 +193,17 @@ template <int MSK, int DPP> __device__ __forceinline__ void coop_step(float& m, 
   const bool take = (pv < m) || (!(m < pv) && pi < arg);
   m = take ? pv : m; arg = take ? pi : arg;
 }
+#else
+template <int MSK, int DPP> __device__ __forceinline__ int coop_xchg(int v) {
+  return __shfl_xor_sync(0xffffffffu, v, MSK);
+}
+template <int MSK, int DPP> __device__ __forceinline__ void coop_step(float& m, int& arg) {
+  const float pv = __int_as_float(coop_xchg<MSK, DPP>(__float_as_int(m)));
+  const int pi = coop_xchg<MSK, DPP>(arg);
+  const bool take = (pv < m) || (!(m < pv) && pi < arg);
+  m = take ? pv : m; arg = take ? pi : arg;
+}
+#endif
 
 template <int LOG2G, int DPP>
 __global__ void k_group_coop(const float* __restrict__ cin, float* __restrict__ cout, uint8_t* __restrict__ bp,
@@ -307,10 +319,12 @@ __global__ void k_group_coop_spec(const float* __restrict__ cin, float* __restri
 template <int LOG2G, int DPP, int K_C, int R_C>
 static void coop_launch_spec(int nblk, int th2, size_t smem, cudaStream_t stream, float* c0, float* c1, uint8_t* bp,
                              const float* x, const float* w, const float* cb, int B, int T, int t0, int bplo) {
-  static bool attr_set = false;
-  if (!attr_set) {
+  static uint64_t attr_mask = 0;
+  int dev = 0; cudaGetDevice(&dev);
+  uint64_t bit = (dev >= 0 && dev < 64) ? (1ULL << dev) : 0ULL;
+  if (!bit || !(attr_mask & bit)) {
     cudaFuncSetAttribute((const void*)k_group_coop_spec<LOG2G, DPP, K_C, R_C>, cudaFuncAttributeMaxDynamicSharedMemorySize, 65536);
-    attr_set = true;
+    attr_mask |= bit;
   }
   k_group_coop_spec<LOG2G, DPP, K_C, R_C><<<nblk, th2, smem, stream>>>(c0, c1, bp, x, w, cb, B, T, t0, bplo);
 }
@@ -323,10 +337,12 @@ static void coop_launch(int nblk, int th2, size_t smem, cudaStream_t stream, flo
   if (K == 5 && r == 2) { coop_launch_spec<LOG2G, DPP, 5, 2>(nblk, th2, smem, stream, c0, c1, bp, x, w, cb, B, T, t0, bplo); return; }
   if (K == 2 && r == 4) { coop_launch_spec<LOG2G, DPP, 2, 4>(nblk, th2, smem, stream, c0, c1, bp, x, w, cb, B, T, t0, bplo); return; }
   if (K == 2 && r == 5) { coop_launch_spec<LOG2G, DPP, 2, 5>(nblk, th2, smem, stream, c0, c1, bp, x, w, cb, B, T, t0, bplo); return; }
-  static bool attr_set = false;
-  if (!attr_set) {
+  static uint64_t attr_mask = 0;
+  int dev = 0; cudaGetDevice(&dev);
+  uint64_t bit = (dev >= 0 && dev < 64) ? (1ULL << dev) : 0ULL;
+  if (!bit || !(attr_mask & bit)) {
     cudaFuncSetAttribute((const void*)k_group_coop<LOG2G, DPP>, cudaFuncAttributeMaxDynamicSharedMemorySize, 65536);
-    attr_set = true;
+    attr_mask |= bit;
   }
   k_group_coop<LOG2G, DPP><<<nblk, th2, smem, stream>>>(c0, c1, bp, x, w, cb, B, T, t0, r, K, bplo);
 }
@@ -360,12 +376,17 @@ std::vector<torch::Tensor> run_coop(torch::Tensor x, torch::Tensor w, torch::Ten
     TORCH_CHECK(smem <= 65536, "coop Viterbi: shared memory exceeds 64 KiB");
     int G = 1 << (LBITS - R);
     int nblk = B * (G / ugc);
+#if defined(__HIP_PLATFORM_AMD__)
     switch (variant) {
       case 0: coop_launch<3, 0>(nblk, th2, smem, stream, c0.data_ptr<float>(), c1.data_ptr<float>(), bp_ptr, x.data_ptr<float>(), w.data_ptr<float>(), cb.data_ptr<float>(), B, T, t0, r, (int)K, (int)bp_lo); break;
       case 1: coop_launch<3, 1>(nblk, th2, smem, stream, c0.data_ptr<float>(), c1.data_ptr<float>(), bp_ptr, x.data_ptr<float>(), w.data_ptr<float>(), cb.data_ptr<float>(), B, T, t0, r, (int)K, (int)bp_lo); break;
       case 2: coop_launch<2, 0>(nblk, th2, smem, stream, c0.data_ptr<float>(), c1.data_ptr<float>(), bp_ptr, x.data_ptr<float>(), w.data_ptr<float>(), cb.data_ptr<float>(), B, T, t0, r, (int)K, (int)bp_lo); break;
       default: coop_launch<2, 1>(nblk, th2, smem, stream, c0.data_ptr<float>(), c1.data_ptr<float>(), bp_ptr, x.data_ptr<float>(), w.data_ptr<float>(), cb.data_ptr<float>(), B, T, t0, r, (int)K, (int)bp_lo); break;
     }
+#else
+    if (log2g == 3) coop_launch<3, 0>(nblk, th2, smem, stream, c0.data_ptr<float>(), c1.data_ptr<float>(), bp_ptr, x.data_ptr<float>(), w.data_ptr<float>(), cb.data_ptr<float>(), B, T, t0, r, (int)K, (int)bp_lo);
+    else coop_launch<2, 0>(nblk, th2, smem, stream, c0.data_ptr<float>(), c1.data_ptr<float>(), bp_ptr, x.data_ptr<float>(), w.data_ptr<float>(), cb.data_ptr<float>(), B, T, t0, r, (int)K, (int)bp_lo);
+#endif
     std::swap(c0, c1);
     t0 += r;
   }
@@ -389,17 +410,27 @@ RMAX = {1: 10, 2: 5, 3: 3, 4: 2, 5: 2, 6: 1, 8: 1}
 _mod = None
 
 
+def _cuda_arch_flags():
+    if torch.cuda.is_available():
+        maj, mn = torch.cuda.get_device_capability()
+        return f"sm{maj}{mn}", ["-O3", f"-gencode=arch=compute_{maj}{mn},code=sm_{maj}{mn}"]
+    return "sm86_120", ["-O3", "-gencode=arch=compute_86,code=sm_86", "-gencode=arch=compute_120,code=sm_120"]
+
+
 def _get():
     global _mod
     if _mod is None:
         tag = hashlib.sha256((_CPP + _SRC).encode()).hexdigest()[:8]
-        bd = os.path.join(os.environ.get("HTR_BUILD_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "csrc"), "vit3_" + ("rocm_" if torch.version.hip else "cuda_") + tag)
+        if torch.version.hip:
+            arch_tag, cflags = "rocm", ["-O3", "--offload-arch=gfx1151"]
+        else:
+            arch_tag, cflags = _cuda_arch_flags()
+            arch_tag = "cuda_" + arch_tag
+        bd = os.path.join(os.environ.get("HTR_BUILD_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "csrc"), "vit3_" + arch_tag + "_" + tag)
         os.makedirs(bd, exist_ok=True)
         _mod = load_inline("htr_viterbi_ext3", cpp_sources=_CPP, cuda_sources=_SRC,
                            functions=["run", "run_coop", "mask_tailbite_inplace", "backtrack_qtip_j0", "backtrack_full"],
-                           build_directory=bd, extra_cuda_cflags=(["-O3", "--offload-arch=gfx1151"] if torch.version.hip else
-                                                                  ["-O3", "-gencode=arch=compute_86,code=sm_86",
-                                                                   "-gencode=arch=compute_120,code=sm_120"]), verbose=False)
+                           build_directory=bd, extra_cuda_cflags=cflags, verbose=False)
     return _mod
 
 
@@ -430,7 +461,7 @@ def coop_geometry(K, rmax, T, variant):
 
 
 def coop_admissible(x, w, cb, K, th):
-    if not torch.version.hip or not 2 <= K <= 5 or th % 32:
+    if not (torch.version.hip or (x.is_cuda and torch.cuda.is_available())) or not 2 <= K <= 5 or th % 32:
         return False
     return bool((torch.isfinite(x).all() & torch.isfinite(cb).all() & (torch.isfinite(w) & (w > 0)).all()).item())
 
@@ -495,7 +526,17 @@ def viterbi_auto(x, w, cb, K, tailbite=True, seam="htr", impl=None):
                         return viterbi(x, w, cb, K, tailbite, rmax=pr, th=pt, seam=seam,
                                        impl=proposal, _fallback_geometry=(r, th))
             return viterbi(x, w, cb, K, tailbite, rmax=r, th=th, seam=seam, impl=impl)
-        if K == 3 and seam == "htr":
-            from . import vit_v1
-            return vit_v1.viterbi(x, w, cb, K, tailbite)
-        return viterbi(x, w, cb, K, tailbite, rmax={2: 4, 3: 3, 4: 2, 5: 2, 6: 1, 8: 1}.get(K), th=256, seam=seam)
+        _CUDA_ROUTES = {
+            2: ("coop_ug4", 5, 512),
+            3: ("coop", 3, 512),
+            4: ("coop", 2, 256),
+            5: ("coop_ug4", 2, 512),
+        }
+        r_fb = {2: 4, 3: 3, 4: 2, 5: 2, 6: 1, 8: 1}.get(K)
+        if (K in _CUDA_ROUTES and impl is None and not _EXPLICIT_IMPL and IMPL == "group"
+                and seam in ("qtip", "htr") and tailbite and x.is_cuda and w.device == x.device == cb.device
+                and len(x.shape) == 2 and x.shape[1] == 256 and w.shape == x.shape and tuple(cb.shape) == (1 << 16,)):
+            proposal, pr, pt = _CUDA_ROUTES[K]
+            return viterbi(x, w, cb, K, tailbite, rmax=pr, th=pt, seam=seam,
+                           impl=proposal, _fallback_geometry=(r_fb, 256))
+        return viterbi(x, w, cb, K, tailbite, rmax=r_fb, th=256, seam=seam, impl=impl)
