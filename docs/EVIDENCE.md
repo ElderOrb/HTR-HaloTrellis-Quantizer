@@ -81,3 +81,21 @@ The seven tests validate the reference/packaging boundary. Historical full-model
 ## Using these findings
 
 The strongest demonstrated fit is **compact weights plus improved generation in a bandwidth-sensitive local workload**, with better teacher fidelity per bit than the specific tested codec controls. Choose widths and retained-precision tensors using model-level evaluation, and measure prefill and generation separately on the intended runtime. Wider model coverage and task-specific evaluations extend this evidence; they are not assumed from it.
+
+---
+
+## HTR v0.3.0 Controlled 13-Arm MoE Ablation (`OLMoE-1B-7B`, K3)
+
+Every precision upgrade introduced in **HTR v0.3.0** was evaluated on a controlled 3-layer (`L0`, `L1`, `L15`) K3 quantization testbed of `OLMoE-1B-7B` across **98,244 held-out tokens** (`wiki_test`, `gsm_eval`, `mbpp_eval`, `long_4k`), measuring exact BF16 teacher KL, assistant-only KL, mean K3 proxy error, and tail-expert MSE:
+
+| Arm | Configuration | Mean K3 Proxy | Tail MSE | Combined KL | Asst KL | GSM8K KL | MBPP KL | Long-4K KL | Decision |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `A0` | `v0.2.0` baseline (`softp`, QTIP seam, scale refit) | `0.00631` | `0.00556` | `0.01622` | `0.00548` | `0.01188` | `0.00881` | `0.01494` | Baseline |
+| `A1` | `+ softp_sq_blend` (`floor_alpha=0.05`, `n0=256`) | **`0.00493`** (`-21.8%`) | **`0.00486`** (`-12.7%`) | `0.01607` (`-0.9%`) | **`0.00518`** (`-5.6%`) | `0.01173` | `0.00872` | **`0.01460`** (`-2.3%`) | **Keep** |
+| `A2` | `+ MaCa` (trace-normalized multi-scale Hessian) | `0.00630` | `0.00556` | `0.01601` (`-1.3%`) | `0.00533` (`-2.8%`) | `0.01204` | `0.00846` (`-4.0%`) | `0.01485` | **Keep** |
+| `A4` | `+ CurveTQ` (`intra_block_curv=True`) | `0.00630` | `0.00556` | **`0.01590`** (`-2.0%`) | `0.00526` (`-4.0%`) | `0.01151` (`-3.1%`) | `0.00872` | `0.01466` (`-1.9%`) | **Keep** |
+| `A6_curv_maca_sq` | **Combined winner (`CurveTQ` + `MaCa` + `softp_sq_blend`)** | **`0.00495`** (`-21.4%`) | **`0.00487`** (`-12.5%`) | `0.01604` (`-1.1%`) | `0.00531` (`-3.2%`) | **`0.01102`** (`-7.2%`) | **`0.00844`** (`-4.2%`) | `0.01474` | **Locked v0.3.0** |
+| `A3a` | `+ asst_alpha=0.5` | `0.00613` | `0.00539` | `0.01609` | `0.00533` | `0.01244` | `0.00883` | `0.01470` | Neutral (off) |
+| `A3b` | `+ asst_alpha=1.0` | `0.00598` | `0.00524` | `0.01629` (`+0.4%`) | `0.00525` | `0.01162` | `0.00861` | `0.01494` | **Rejected** (hurt Wiki) |
+| `A5a` | `+ QEP (alpha=0.25)` | `0.00630` | `0.00556` | `0.01619` | `0.00542` | `0.01227` | `0.00849` | `0.01490` | **Rejected** (marginal) |
+| `A5b` | `+ GPTAQ (beta=0.25)` | `0.00633` | `0.00559` | `0.01614` | `0.00556` (`+1.3%`) | `0.01170` | `0.00879` | `0.01493` | **Rejected** (hurt asst KL & NLL) |

@@ -135,3 +135,20 @@ HTR-W1 has an explicit wire contract. A serving runtime needs a matching loader,
 Together, these establish a path from better measured fidelity per target bit, through a faithful packed artifact, to improved generation in the tested bandwidth-sensitive deployment. Each result keeps its own control, tensor policy, and timing boundary.
 
 The published KL is top-128-plus-rest coarsened teacher divergence, a lower bound on full-vocabulary KL. PPL and task-level quality answer different questions, and prefill has a different execution profile from generation. Those distinctions guide where to use HTR and what to measure when extending it to another model or workload.
+
+---
+
+## HTR v0.3.0 Precision & Calibration Extensions
+
+1. **CurveTQ Intra-Block Curvature Weighting (`htr/encode.py`):**
+   Standard block LDLQ uses a uniform diagonal weight across the 16 columns within each `16x16` trellis tile. Enabling `intra_block_curv=True` weights per-column Viterbi emission costs by the exact local Cholesky diagonal curvature $d_j^2 = L_{jj}^2$, directing trellis fidelity toward the sharpest Hessian directions inside every tile at zero runtime cost and zero wire-format change.
+2. **Quadratic Router-Weighted MoE Hessians with Shrinkage Floor (`softp_sq_blend`, `htr/moe_encode.py`):**
+   Because an MoE expert's contribution to the layer output scales linearly with routing probability $p_e(x)$, its squared output error scales with $p_e(x)^2$. Pure $p_e^2$ weighting improves active experts but can starve rare tail experts; `softp_sq_blend` computes each expert's effective sample size $N_{\text{eff}}$ and smoothly blends $p_e^2$ with a linear-$p_e$ shrinkage floor (`floor_alpha`, `n0`), paired with `ebss_coverage_report()` to audit routing coverage before quantization.
+3. **MaCa — Trace-Normalized Multi-Scale Hessian Aggregation (`htr/moe_encode.py`):**
+   When calibrating across heterogeneous context lengths (`2K`, `4K`, `8K`), raw Hessian sums are dominated by whichever scale has the most tokens. `combine_multiscale_hessians()` normalizes each scale's Hessian by its trace before applying explicit weights (e.g. `0.50 / 0.28 / 0.22`), preserving long-context sparse/DSA attention curvature.
+4. **Cross-Vendor Cooperative Viterbi (`htr/vit_v2.py`):**
+   Extends the `v0.2.0` `gfx1151` wave-cooperative Viterbi kernel to NVIDIA CUDA (`sm_80`/`sm_86`/`sm_89`/`sm_90`) via warp-cooperative DP + single-launch GPU backtracking, guaranteeing bit-identical codes across AMD Strix Halo and multi-GPU NVIDIA cloud encoders.
+5. **Chunked Single-Layer Sensitivity Screening (`htr/k_screen.py`):**
+   Measures single-layer BF16-swap $\Delta\text{KL}_L$ normalized by incremental weight bytes ($\Delta\text{KL}_L / \text{GiB}$) and selects optimal `K3 -> K4` promotion sets under a strict memory budget (`select_layers_for_budget()`).
+6. **Multi-Scale True-BF16 Self-Gen Calibration Schema ([`CALIBRATION_SCHEMA.md`](CALIBRATION_SCHEMA.md)):**
+   Enforces unquantized BF16 teacher self-generation (`teacher_cert` with `quantization_config: null`), `44-52%` active assistant reasoning across `2K` / `4K` / `8K` windows (`2,883,584` total tokens), `297` distinct Wikipedia train articles, and strict cross-scale / eval disjointness.

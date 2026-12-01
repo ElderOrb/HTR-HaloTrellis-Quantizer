@@ -1,8 +1,8 @@
 ![Halo Trellis: a copper path woven through a sculptural trellis halo. More model. Fewer weight bytes.](media/hero.png)
 
-# HTR — Halo Trellis (`v0.2.0`)
+# HTR — Halo Trellis (`v0.3.0`)
 
-**HTR v0.2.0 — Low-bit weight quantization built for AMD Strix Halo.**
+**HTR v0.3.0 — Precision low-bit trellis quantization & multi-scale MoE calibration built for AMD Strix Halo.**
 
 HTR combines Hessian-aware encoding, rotated trellis quantization, and hardware-oriented GPU kernels to preserve model fidelity while storing and moving fewer weight bytes. It brings the codec, encoder, packed format, and execution path together around the Radeon 8060S's shared-memory architecture.
 
@@ -10,15 +10,24 @@ The goal is practical: **more model in memory, less weight traffic per generated
 
 HTR was inspired by exlr8 and builds on work by the ExLlamaV3/EXL3, QTIP, QuIP/QuIP#, and GPTQ/LDLQ authors. We gratefully acknowledge that foundation; our [lineage and technical differences](docs/LINEAGE.md) explain how HTR specializes the codebook, checkpoint format, and execution path for Strix Halo.
 
-[What's new in v0.2.0](#whats-new-in-v020) · [Findings & evidence](docs/EVIDENCE.md) · [How it works](docs/METHODOLOGY.md) · [Get started](docs/USAGE.md) · [Format specification](docs/FORMAT.md)
+[What's new in v0.3.0](#whats-new-in-v030) · [Calibration schema](docs/CALIBRATION_SCHEMA.md) · [Findings & evidence](docs/EVIDENCE.md) · [How it works](docs/METHODOLOGY.md) · [Get started](docs/USAGE.md) · [Format specification](docs/FORMAT.md)
 
-## What's New in HTR v0.3.0
+## What's new in v0.3.0
 
-- **Published Multi-Scale BF16 Self-Gen Calibration Schema** ([`docs/CALIBRATION_SCHEMA.md`](docs/CALIBRATION_SCHEMA.md), [`calibration/v0.3.0/`](calibration/v0.3.0/)):
-  - **100% verified unquantized BF16 self-generation** (`768` prompts across `13` buckets, `1,089,266` generated tokens, `0` failed / `0` looped, enforced via `teacher_cert`).
-  - **Multi-scale `2K` + `4K` + `8K` windows** (`1,024 x 2048` + `128 x 4096` + `32 x 8192` = **`2,883,584` total tokens**, `81,624` unique tokens) with **`44-52%` active assistant tokens at every scale**.
-  - **Full prompt templates, external/curated domain breakdown, and pack builder** (`build_v3_prompt_manifest.py`, `run_bf16_selfgen.py`, `build_v3_calib_and_eval_packs.py`, plus verified SHA-256 receipts).
-- **Encoder & Solver Upgrades** (rolled in from `htr-v021`): CurveTQ `intra_block_curv`, MaCa, `softp_sq_blend`, CUDA cooperative Viterbi, and chunked `k_screen`.
+`v0.3.0` is a major precision and tooling upgrade for large Mixture-of-Experts (MoE) and hybrid-attention quantization — pairing **five controlled-ablation encoder/solver upgrades**, **NVIDIA CUDA cooperative Viterbi** alongside RDNA 3.5, and our complete **Multi-Scale True-BF16 Self-Gen Calibration Schema** while keeping the **`HTR-W1` wire format and `rdna24` decoders 100% unchanged and backward-compatible**:
+
+| Upgrade | Measured impact | How to use |
+|---|---|---|
+| **Multi-Scale True-BF16 Self-Gen Calibration Schema** ([`docs/CALIBRATION_SCHEMA.md`](docs/CALIBRATION_SCHEMA.md), [`calibration/v0.3.0/`](calibration/v0.3.0/)) | **`2,883,584` tokens** across `2K` (`1,024x2048`), `4K` (`128x4096`), and `8K` (`32x8192`) windows (`81,624` unique tokens), **`44-52%` active assistant tokens at every scale**, `768` deterministic self-gen prompts (`1,089,266` verified unquantized BF16 tokens via `teacher_cert`, `0` failed / `0` looped), and `297` distinct `wikitext-2` train articles | Run the published 3-step pipeline in [`calibration/v0.3.0/`](calibration/v0.3.0/) (`build_v3_prompt_manifest.py` -> `run_bf16_selfgen.py` -> `build_v3_calib_and_eval_packs.py`). |
+| **CurveTQ intra-block curvature weighting** (`htr/encode.py`) | **-1.96% combined KL**, **-4.02% assistant KL**, **-3.07% GSM8K KL**, and **-1.89% long-4K KL** on controlled OLMoE-1B-7B K3 ablations (`98,244` tokens) at **zero wall-time overhead** (`1319s` vs `1330s`) | Pass `intra_block_curv=True` to `htr.encode.encode_group` / `encode_matrix` (orthogonal to seam & scale refit). |
+| **`softp_sq_blend` MoE Hessians + EBSS audit** (`htr/moe_encode.py`) | Exact $p_e(x)^2$ output-variance weighting with adaptive linear-`softp` shrinkage floor (`N_eff` / `n0`) for rare experts: **-21.83% mean K3 proxy error**, **-12.66% tail-expert MSE**, **-5.60% assistant KL**, and **-2.27% long-4K KL** vs `v0.2.0` `softp` | Use `hess_mode="softp_sq_blend"` (`floor_alpha=0.05`, `n0=256`) and audit per-layer routing coverage via `ebss_coverage_report()`. |
+| **MaCa multi-scale Hessian aggregation** (`htr/moe_encode.py`) | Trace-normalizes `2K` / `4K` / `8K` Hessians before blending (`w2, w4, w8`) so long-context sparse/DSA layers are never drowned out by 2K token counts: **-3.99% MBPP code KL**, **-2.54% WikiTest KL**, **-2.83% assistant KL** | Combine scale Hessians via `combine_multiscale_hessians()` (e.g. `weights=(0.50, 0.28, 0.22)`). |
+| **Combined `v0.3.0` MoE recipe** (`CurveTQ` + `MaCa` + `softp_sq_blend`) | **-21.43% mean K3 proxy**, **-12.49% tail-expert MSE**, **-7.22% GSM8K math KL** (best across all 13 arms), **-4.19% MBPP code KL**, and **-3.21% assistant KL** at identical wire bytes | Locked default recipe for ERNIE-5.5 v3 & DSpark K2/K3 draft encoding; validated via 13-arm controlled OLMoE ablation (see [Findings & evidence](docs/EVIDENCE.md)). |
+| **NVIDIA CUDA cooperative Viterbi** (`htr/vit_v2.py`) | Extends `v0.2.0`'s wave-cooperative DP + single-launch GPU backtracking & tail-biting mask to **NVIDIA CUDA (`sm_80`/`sm_86`/`sm_89`/`sm_90`)** with **100% bit-identity** to `k_group` — enabling fast multi-GPU cloud encoding on `A40` / `H100` / `RTX 3090` | Automatic via `viterbi_auto()` on both ROCm (`gfx1151`) and CUDA GPUs. |
+| **Chunked single-layer sensitivity screener** (`htr/k_screen.py`) | Memory-bounded single-layer BF16-swap $\Delta\text{KL}_L / \text{GiB}$ screener & greedy budget selector (`select_layers_for_budget()`) for principled selective `K3 -> K4` promotion | Import `htr.k_screen` to rank layers by KL gain per extra GiB. |
+| **Expanded verification** | **`139` CPU regression tests** covering CurveTQ, `softp_sq_blend`, MaCa, EBSS coverage, `k_screen`, cooperative Viterbi dispatch, seam, scale refit, and cache/reader identity | `python -m unittest discover -s tests -v` |
+
+> **Ablation discipline:** In our 13-arm controlled OLMoE ablation ([`docs/EVIDENCE.md`](docs/EVIDENCE.md)), we also tested QEP, GPTAQ, and aggressive assistant-token upweighting (`asst_alpha=1.0`). GPTAQ degraded assistant KL (`+1.34%`) and `delta_nll` (`+39%`) on sparse MoE, and `asst_alpha=1.0` hurt `wiki_test` (`+2.75%`), so they were intentionally left out of the default recipe.
 
 ## What's new in v0.2.0
 

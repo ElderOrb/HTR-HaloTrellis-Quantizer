@@ -2,8 +2,14 @@
 
 ## v0.3.0 (Current)
 
-- **Calibration Schema Publication:** Full multi-scale (`2K`/`4K`/`8K`, `2,883,584` tokens) true-BF16 self-generation calibration schema, `768`-prompt generator, harvest runner, pack assembler, and verified receipts published in [`docs/CALIBRATION_SCHEMA.md`](CALIBRATION_SCHEMA.md) and [`calibration/v0.3.0/`](../calibration/v0.3.0/).
-- **Encoder & Quantizer:** CurveTQ `intra_block_curv`, MaCa, `softp_sq_blend`, CUDA cooperative Viterbi, and chunked `k_screen`.
+- **Wire & Decoder Compatibility:** `HTR-W1` format and `rdna24` kernels are **100% unchanged and backward-compatible** with `v0.2.0` and `vllm-htr`.
+- **Multi-Scale BF16 Self-Gen Calibration Schema:** Full specification ([`docs/CALIBRATION_SCHEMA.md`](CALIBRATION_SCHEMA.md)) and reproducible 3-stage pipeline + verified receipts ([`calibration/v0.3.0/`](../calibration/v0.3.0/)) covering `2,883,584` tokens across `2K`/`4K`/`8K` windows (`768` prompts, `1,089,266` verified unquantized BF16 generated tokens, `44-52%` assistant fraction at every scale).
+- **Precision Upgrades (13-Arm Controlled OLMoE Ablation Verified):**
+  - `CurveTQ` intra-block curvature weighting (`intra_block_curv=True` in `htr/encode.py`): `-1.96%` combined KL, `-4.02%` assistant KL at zero overhead.
+  - `softp_sq_blend` adaptive quadratic MoE Hessians + `ebss_coverage_report()` (`htr/moe_encode.py`): `-21.83%` mean K3 proxy, `-12.66%` tail-expert MSE, `-5.60%` assistant KL.
+  - `MaCa` trace-normalized multi-scale Hessian aggregation (`combine_multiscale_hessians()`): `-3.99%` MBPP KL, `-2.54%` Wiki KL.
+  - Combined `v0.3.0` recipe (`A6_curv_maca_sq`): `-21.43%` K3 proxy, `-7.22%` GSM8K KL, `-4.19%` MBPP KL, `-3.21%` assistant KL.
+- **Tooling & Verification:** NVIDIA CUDA cooperative Viterbi (`htr/vit_v2.py`), chunked single-layer sensitivity screener (`htr/k_screen.py`), and **`139` passing CPU regression tests**.
 
 ## v0.2.0: QTIP seam default, opt-in scale refit, cooperative Viterbi acceleration, and cache/reader hardening
 
