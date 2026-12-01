@@ -172,3 +172,5 @@ Please credit these upstream authors when describing or extending HTR. If you fi
 [exl3-hash]: https://github.com/turboderp-org/exllamav3/blob/cdc785db89e263e65e5849cb53e1ada156411414/exllamav3/exllamav3_ext/rocm/quant/exl3_gemv_tiles_rdna.cuh#L96-L134
 [exl3-pair]: https://github.com/turboderp-org/exllamav3/blob/cdc785db89e263e65e5849cb53e1ada156411414/exllamav3/exllamav3_ext/rocm/quant/exl3_gemv_tiles_rdna.cuh#L136-L148
 [amd-isa]: https://docs.amd.com/v/u/en-US/rdna35_instruction_set_architecture
+
+For the full `v0.3.0` arXiv bibliography and paper-to-module mapping (including CurveTQ, MaCa, MoEQuant, Self-Calibration, GPTAQ, and QEP), see [Research & References](REFERENCES.md).

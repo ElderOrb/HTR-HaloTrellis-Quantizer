@@ -10,7 +10,7 @@ The goal is practical: **more model in memory, less weight traffic per generated
 
 HTR was inspired by exlr8 and builds on work by the ExLlamaV3/EXL3, QTIP, QuIP/QuIP#, and GPTQ/LDLQ authors. We gratefully acknowledge that foundation; our [lineage and technical differences](docs/LINEAGE.md) explain how HTR specializes the codebook, checkpoint format, and execution path for Strix Halo.
 
-[What's new in v0.3.0](#whats-new-in-v030) · [Calibration schema](docs/CALIBRATION_SCHEMA.md) · [Findings & evidence](docs/EVIDENCE.md) · [How it works](docs/METHODOLOGY.md) · [Get started](docs/USAGE.md) · [Format specification](docs/FORMAT.md)
+[What's new in v0.3.0](#whats-new-in-v030) · [Calibration schema](docs/CALIBRATION_SCHEMA.md) · [Findings & evidence](docs/EVIDENCE.md) · [How it works](docs/METHODOLOGY.md) · [Get started](docs/USAGE.md) · [Format specification](docs/FORMAT.md) · [Research & references](docs/REFERENCES.md)
 
 ## What's new in v0.3.0
 
@@ -105,7 +105,14 @@ All **131 CPU tests** run without a GPU and include a real matrix encode → saf
 | Reference and cooperative Viterbi search | [`htr/reference.py`](htr/reference.py) · [`htr/vit_v2.py`](htr/vit_v2.py) |
 | Checkpoint conversion, heads, and MoE/Q38 adapters | [`htr/quantize.py`](htr/quantize.py) · [`htr/lmhead.py`](htr/lmhead.py) · [`htr/encode_q38.py`](htr/encode_q38.py) · [`htr/moe_encode.py`](htr/moe_encode.py) |
 | Packed-linear execution and vLLM plugin | [`htr/ops.py`](htr/ops.py) · [`htr/csrc/`](htr/csrc/) · [`htr/vllm_plugin.py`](htr/vllm_plugin.py) |
+| Research & references | [Published research & citations](docs/REFERENCES.md) · [Lineage](docs/LINEAGE.md) |
 | Results and reproducible checks | [Findings](docs/EVIDENCE.md) · [Case study](docs/case-studies/dense-9b.md) · [`evidence/`](evidence/) · [`tests/`](tests/) |
+
+## Research & references
+
+HTR's codec, solver, and multi-scale MoE calibration pipeline draw directly from published quantization research — including **GPTQ** ([arXiv:2210.17323](https://arxiv.org/abs/2210.17323)), **QuIP / QuIP#** ([arXiv:2307.13304](https://arxiv.org/abs/2307.13304), [arXiv:2402.04396](https://arxiv.org/abs/2402.04396)), **QTIP** ([arXiv:2406.11235](https://arxiv.org/abs/2406.11235)), **CurveTQ** ([arXiv:2610.09212](https://arxiv.org/abs/2610.09212)), **MaCa** ([arXiv:2602.07465](https://arxiv.org/abs/2602.07465)), **MoEQuant** ([arXiv:2505.03804](https://arxiv.org/abs/2505.03804)), **Self-Calibration** ([arXiv:2410.17170](https://arxiv.org/abs/2410.17170)), and controlled ablations against **GPTAQ** ([arXiv:2504.02692](https://arxiv.org/abs/2504.02692)) and **QEP** ([arXiv:2504.09629](https://arxiv.org/abs/2504.09629)).
+
+See **[`docs/REFERENCES.md`](docs/REFERENCES.md)** for the full paper-to-code mapping table and **[`docs/LINEAGE.md`](docs/LINEAGE.md)** for open-source lineage (`EXL3`, `exlr8`).
 
 ## Acknowledgments and license
 
