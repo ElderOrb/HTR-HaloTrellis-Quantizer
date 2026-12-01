@@ -1,0 +1,193 @@
+{
+  "eval_multi": {
+    "eval_2048": {
+      "agentic_hermes": {
+        "n_rows": 14,
+        "ppl_bf16": 94.8845,
+        "ppl_htr": 89.6938,
+        "delta_nll": -0.05626,
+        "kl_mean": 0.48001,
+        "kl_p95": 2.38423,
+        "top1": 0.83977
+      },
+      "code_tools": {
+        "n_rows": 14,
+        "ppl_bf16": 4.1481,
+        "ppl_htr": 4.244,
+        "delta_nll": 0.02287,
+        "kl_mean": 0.06973,
+        "kl_p95": 0.29731,
+        "top1": 0.93607
+      },
+      "prose_chat": {
+        "n_rows": 12,
+        "ppl_bf16": 5.7489,
+        "ppl_htr": 6.0755,
+        "delta_nll": 0.05525,
+        "kl_mean": 0.10779,
+        "kl_p95": 0.40625,
+        "top1": 0.90905
+      },
+      "reasoning_stem": {
+        "n_rows": 14,
+        "ppl_bf16": 4.2698,
+        "ppl_htr": 4.2964,
+        "delta_nll": 0.00622,
+        "kl_mean": 0.05527,
+        "kl_p95": 0.11949,
+        "top1": 0.95732
+      },
+      "zh": {
+        "n_rows": 10,
+        "ppl_bf16": 18.5799,
+        "ppl_htr": 19.867,
+        "delta_nll": 0.06698,
+        "kl_mean": 0.10746,
+        "kl_p95": 0.47306,
+        "top1": 0.88354
+      },
+      "_overall": {
+        "n_tokens": 131008,
+        "ppl_bf16": 11.1244,
+        "ppl_htr": 11.2912,
+        "delta_nll": 0.01488,
+        "kl_mean": 0.16935,
+        "top1": 0.90638
+      }
+    },
+    "eval_4096": {
+      "agentic_4k": {
+        "n_rows": 2,
+        "ppl_bf16": 1834.2886,
+        "ppl_htr": 1658.6529,
+        "delta_nll": -0.10065,
+        "kl_mean": 0.96043,
+        "kl_p95": 4.80577,
+        "top1": 0.68999
+      },
+      "code_4k": {
+        "n_rows": 2,
+        "ppl_bf16": 3.2309,
+        "ppl_htr": 3.3212,
+        "delta_nll": 0.02757,
+        "kl_mean": 0.05257,
+        "kl_p95": 0.23831,
+        "top1": 0.94249
+      },
+      "prose_zh_4k": {
+        "n_rows": 2,
+        "ppl_bf16": 14.6535,
+        "ppl_htr": 15.2511,
+        "delta_nll": 0.03998,
+        "kl_mean": 0.1603,
+        "kl_p95": 0.66452,
+        "top1": 0.87314
+      },
+      "reasoning_4k": {
+        "n_rows": 2,
+        "ppl_bf16": 5.842,
+        "ppl_htr": 5.8618,
+        "delta_nll": 0.00338,
+        "kl_mean": 0.08909,
+        "kl_p95": 0.2069,
+        "top1": 0.9475
+      },
+      "_overall": {
+        "n_tokens": 32760,
+        "ppl_bf16": 26.6883,
+        "ppl_htr": 26.4908,
+        "delta_nll": -0.00743,
+        "kl_mean": 0.3156,
+        "top1": 0.86328
+      }
+    },
+    "wikitext2_2048": {
+      "wikitext2": {
+        "n_rows": 32,
+        "ppl_bf16": 2.1452,
+        "ppl_htr": 2.401,
+        "delta_nll": 0.11266,
+        "kl_mean": 0.17119,
+        "kl_p95": 0.9279,
+        "top1": 0.89237
+      },
+      "_overall": {
+        "n_tokens": 65504,
+        "ppl_bf16": 2.1452,
+        "ppl_htr": 2.401,
+        "delta_nll": 0.11266,
+        "kl_mean": 0.17119,
+        "top1": 0.89237
+      }
+    }
+  },
+  "eval_v3_extra": {
+    "v3_2048": {
+      "v3_factual_calib": {
+        "n_rows": 2,
+        "ppl_bf16": 4.2653,
+        "ppl_htr": 4.3491,
+        "delta_nll": 0.01944,
+        "kl_mean": 0.04488,
+        "kl_p95": 0.07605,
+        "top1": 0.96238
+      },
+      "v3_visual_game_video": {
+        "n_rows": 7,
+        "ppl_bf16": 4.0765,
+        "ppl_htr": 4.1662,
+        "delta_nll": 0.02175,
+        "kl_mean": 0.02476,
+        "kl_p95": 0.06933,
+        "top1": 0.94605
+      },
+      "_overall": {
+        "n_tokens": 18423,
+        "ppl_bf16": 4.1178,
+        "ppl_htr": 4.2062,
+        "delta_nll": 0.02124,
+        "kl_mean": 0.02923,
+        "top1": 0.94968
+      },
+      "_roles": {
+        "assistant": {
+          "n_tokens": 17341,
+          "kl_mean": 0.0143
+        },
+        "prompt": {
+          "n_tokens": 1082,
+          "kl_mean": 0.26849
+        }
+      }
+    },
+    "v3_8192": {
+      "v3_long_8k": {
+        "n_rows": 7,
+        "ppl_bf16": 3.2018,
+        "ppl_htr": 3.3649,
+        "delta_nll": 0.04969,
+        "kl_mean": 0.1656,
+        "kl_p95": 0.78878,
+        "top1": 0.91332
+      },
+      "_overall": {
+        "n_tokens": 57337,
+        "ppl_bf16": 3.2018,
+        "ppl_htr": 3.3649,
+        "delta_nll": 0.04969,
+        "kl_mean": 0.1656,
+        "top1": 0.91332
+      },
+      "_roles": {
+        "assistant": {
+          "n_tokens": 23884,
+          "kl_mean": 0.02179
+        },
+        "prompt": {
+          "n_tokens": 33453,
+          "kl_mean": 0.26827
+        }
+      }
+    }
+  }
+}

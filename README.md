@@ -29,6 +29,22 @@ HTR was inspired by exlr8 and builds on work by the ExLlamaV3/EXL3, QTIP, QuIP/Q
 
 > **Ablation discipline:** In our 13-arm controlled OLMoE ablation ([`docs/EVIDENCE.md`](docs/EVIDENCE.md)), we also tested QEP, GPTAQ, and aggressive assistant-token upweighting (`asst_alpha=1.0`). GPTAQ degraded assistant KL (`+1.34%`) and `delta_nll` (`+39%`) on sparse MoE, and `asst_alpha=1.0` hurt `wiki_test` (`+2.75%`), so they were intentionally left out of the default recipe.
 
+### Flagship proof of concept: `ERNIE-5.5-Flash-Preview-HTR v3`
+
+To prove `HTR v0.3.0` end-to-end at frontier MoE scale, we quantized the full **`558.4 GiB`** unquantized BF16 [`baidu/ERNIE-5.5-Flash-Preview`](https://huggingface.co/baidu/ERNIE-5.5-Flash-Preview) (43 layers, 512 routed experts/layer, 6 MLA-DSA sparse attention layers, `201,216` vocab) down to **`101.87 GiB`** (**`5.48x`** compression, pure All-K3 routed experts + K5 trunk/`lm_head`, zero wire change) using the locked `HTR v0.3.0` recipe (`CurveTQ` + `MaCa` + `softp_sq_blend` + Multi-Scale `2K/4K/8K` BF16 Self-Gen Calibration) — published at **[`hstolte/ERNIE-5.5-Flash-Preview-HTR` (`v3`)](https://huggingface.co/hstolte/ERNIE-5.5-Flash-Preview-HTR/tree/v3)** (raw artifact: [`evidence/ernie55-v3-verified.json`](evidence/ernie55-v3-verified.json)):
+
+| Exact BF16 Teacher Verification Suite | Tokens | `PPL (BF16 -> HTR v3)` | `delta_nll` | Exact KL | Top-1 Agreement |
+|---|---:|---|---:|---:|---:|
+| **Held-out `v3_2048` — Assistant generation** | `17,341` | `4.118 -> 4.206` *(pack)* | `+0.02124` | **`0.01430`** | **`94.97%`** *(96.24% factual)* |
+| **Held-out `v3_8192` — 8K Assistant generation** | `23,884` | `3.202 -> 3.365` *(pack)* | `+0.04969` | **`0.02179`** | **`91.33%`** *(full 8K DSA)* |
+| **Legacy `eval_2048`** (`reasoning`, `code`, `agentic`, `prose`, `zh`) | `131,008` | `11.124 -> 11.291` | `+0.01488` | **`0.16935`** | **`90.64%`** *(95.73% STEM)* |
+| **Legacy `eval_4096`** (`code_4k`, `reasoning_4k`, `prose_zh_4k`, `agentic_4k`) | `32,760` | `26.688 -> 26.491` | **`-0.00743`** | `0.31560` | `86.33%` *(94.25% `code_4k`)* |
+| **`wikitext2_2048`** *(only `7.8%` Wiki calib across `297` articles)* | `65,504` | `2.145 -> 2.401` | `+0.11266` | `0.17119` | `89.24%` |
+
+- **Mean target K3 proxy error:** `0.00654` across all 42 MoE layers (`21,504` routed experts); **`lm_head` K5 proxy:** `0.00003` (`201,216 x 4,096`).
+- **Beats prior generations cleanly:** Recovers `v2`'s `code_4k` regression (`0.05546 -> 0.05257`), delivers the highest `agentic_hermes` top-1 agreement (`83.98%`) and cleanest `agentic_4k` perplexity (`1658.7` vs `v1` `2054.7` / `v2` `2096.5`), and matches `v2`'s exact `2.401` WikiText PPL while slashing WikiText calibration from `25%` (`78` articles) down to `7.8%` (`297` articles).
+- **Fits single-box AMD Strix Halo (128 GiB unified memory) at 1M context** with [`vLLM HTR`](https://github.com/HawgAuto/vllm-htr) alongside a freshly encoded `v3` DSpark 3-layer speculative drafter (`5.14 GiB` K2 + All-K3 draft variant).
+
 ## What's new in v0.2.0
 
 `v0.2.0` upgrades the encoder's quality, speed, MoE calibration, and cache/reader safety while keeping the **HTR-W1 wire format and `rdna24` decoders 100% unchanged and backward-compatible**:

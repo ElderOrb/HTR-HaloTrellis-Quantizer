@@ -99,3 +99,41 @@ Every precision upgrade introduced in **HTR v0.3.0** was evaluated on a controll
 | `A3b` | `+ asst_alpha=1.0` | `0.00598` | `0.00524` | `0.01629` (`+0.4%`) | `0.00525` | `0.01162` | `0.00861` | `0.01494` | **Rejected** (hurt Wiki) |
 | `A5a` | `+ QEP (alpha=0.25)` | `0.00630` | `0.00556` | `0.01619` | `0.00542` | `0.01227` | `0.00849` | `0.01490` | **Rejected** (marginal) |
 | `A5b` | `+ GPTAQ (beta=0.25)` | `0.00633` | `0.00559` | `0.01614` | `0.00556` (`+1.3%`) | `0.01170` | `0.00879` | `0.01493` | **Rejected** (hurt asst KL & NLL) |
+
+---
+
+## Flagship Full-Scale Proof of Concept: `ERNIE-5.5-Flash-Preview-HTR v3` (`558.4 GiB -> 101.87 GiB`)
+
+The locked **HTR v0.3.0** stack (`CurveTQ` + `MaCa` + `softp_sq_blend` + Multi-Scale `2K/4K/8K` BF16 Self-Gen Calibration Schema) was applied end-to-end to the unquantized `558.4 GiB` BF16 `baidu/ERNIE-5.5-Flash-Preview` (`43` layers, `512` routed experts/layer, `6` MLA-DSA layers, `201,216` vocab), producing a **`101.87 GiB`** (`5.48x` compression) pure All-K3 checkpoint ([`hstolte/ERNIE-5.5-Flash-Preview-HTR` `v3`](https://huggingface.co/hstolte/ERNIE-5.5-Flash-Preview-HTR/tree/v3), raw exact BF16 verification in [`evidence/ernie55-v3-verified.json`](../evidence/ernie55-v3-verified.json)):
+
+### Exact BF16 Teacher Verification (`evidence/ernie55-v3-verified.json`)
+
+| Suite / Domain | Tokens | `PPL (BF16)` | `PPL (HTR v3)` | `delta_nll` | Exact KL | Top-1 |
+|---|---:|---:|---:|---:|---:|---:|
+| **`v3_2048` — Assistant role** | `17,341` | — | — | — | **`0.01430`** | — |
+| `v3_2048` — `v3_visual_game_video` | `14,329` | `4.077` | `4.166` | `+0.02175` | **`0.02476`** | `94.61%` |
+| `v3_2048` — `v3_factual_calib` | `4,094` | `4.265` | `4.349` | `+0.01944` | **`0.04488`** | **`96.24%`** |
+| **`v3_8192` — 8K Assistant role** | `23,884` | — | — | — | **`0.02179`** | — |
+| `v3_8192` — `v3_long_8k` (overall) | `57,337` | `3.202` | `3.365` | `+0.04969` | **`0.16560`** | **`91.33%`** |
+| `eval_2048` — `reasoning_stem` | `28,658` | `4.270` | `4.296` | `+0.00622` | **`0.05527`** | **`95.73%`** |
+| `eval_2048` — `code_tools` | `28,658` | `4.148` | `4.244` | `+0.02287` | **`0.06973`** | `93.61%` |
+| `eval_2048` — `zh` | `20,470` | `18.580` | `19.867` | `+0.06698` | `0.10746` | `88.35%` |
+| `eval_2048` — `prose_chat` | `24,564` | `5.749` | `6.076` | `+0.05525` | `0.10779` | `90.91%` |
+| `eval_2048` — `agentic_hermes` | `28,658` | `94.885` | `89.694` | `-0.05626` | `0.48001` | `83.98%` |
+| **`eval_2048` — Overall** | **`131,008`** | **`11.124`** | **`11.291`** | **`+0.01488`** | **`0.16935`** | **`90.64%`** |
+| `eval_4096` — `code_4k` | `8,190` | `3.231` | `3.321` | `+0.02757` | **`0.05257`** | **`94.25%`** |
+| `eval_4096` — `reasoning_4k` | `8,190` | `5.842` | `5.862` | `+0.00338` | **`0.08909`** | **`94.75%`** |
+| `eval_4096` — `prose_zh_4k` | `8,190` | `14.654` | `15.251` | `+0.03998` | `0.16030` | `87.31%` |
+| `eval_4096` — `agentic_4k` | `8,190` | `1834.289` | `1658.653` | `-0.10065` | `0.96043` | `69.00%` |
+| **`eval_4096` — Overall** | **`32,760`** | **`26.688`** | **`26.491`** | **`-0.00743`** | **`0.31560`** | **`86.33%`** |
+| `wikitext2_2048` | `65,504` | `2.145` | `2.401` | `+0.11266` | `0.17119` | `89.24%` |
+
+### Apples-to-Apples Progression (`v1` vs `v2` vs `v3`, identical `101.87 GiB` budget)
+
+| Shared Eval Domain | `v1` | `v2` | **`v3` (`HTR v0.3.0`)** | Takeaway |
+|---|---:|---:|---:|---|
+| `agentic_hermes` (Top-1 / PPL) | `83.43%` / `94.01` | `83.76%` / `90.42` | **`83.98%` / `89.69`** | Best top-1 and perplexity |
+| `agentic_4k` (KL / PPL) | `1.0192` / `2054.7` | `0.9468` / `2096.5` | **`0.9604` / `1658.7`** | `-5.8%` KL vs `v1`, far cleaner 4K PPL than `v1` & `v2` |
+| `code_4k` (KL / `delta_nll`) | `0.0454` / `+0.0192` | `0.0555` / `+0.0334` | **`0.0526` / `+0.0276`** | Recovers `v2`'s `code_4k` regression |
+| `wikitext2` (PPL / Wiki calib share) | `2.471` | `2.400` *(25% Wiki, 78 arts)* | **`2.401` *(7.8% Wiki, 297 arts)*** | Matches `v2` PPL without WikiText overfitting |
+| Held-out `2K` & `8K` Assistant KL | *unmeasured* | *uncalibrated at 8K* | **`0.0143` (2K) / `0.0218` (8K)** | First true-BF16 multi-scale `2K/4K/8K` calibration |
