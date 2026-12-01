@@ -1,0 +1,16 @@
+{
+  "teacher_cert": {
+    "model_dir": "/workspace/ernie55-bf16",
+    "dtype": "bfloat16",
+    "quantization_config": null,
+    "total_gib": 558.4,
+    "vocab_size": 201216
+  },
+  "manifest_sha256": "5d9ee75850379b247d80243862eccab26926a79cbf69e7762aaf8ef4a332da2c",
+  "completed": 768,
+  "failed": 0,
+  "looped": 0,
+  "new_gen_tokens": 1089266,
+  "wall_s": 2697.1,
+  "out_sha256": "556f19cbdf7caae4bf28bd2fe72f2dd647030d4e87aad9db4730345b28aba813"
+}

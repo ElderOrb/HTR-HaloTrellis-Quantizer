@@ -1,5 +1,10 @@
 # HTR component status
 
+## v0.3.0 (Current)
+
+- **Calibration Schema Publication:** Full multi-scale (`2K`/`4K`/`8K`, `2,883,584` tokens) true-BF16 self-generation calibration schema, `768`-prompt generator, harvest runner, pack assembler, and verified receipts published in [`docs/CALIBRATION_SCHEMA.md`](CALIBRATION_SCHEMA.md) and [`calibration/v0.3.0/`](../calibration/v0.3.0/).
+- **Encoder & Quantizer:** CurveTQ `intra_block_curv`, MaCa, `softp_sq_blend`, CUDA cooperative Viterbi, and chunked `k_screen`.
+
 ## v0.2.0: QTIP seam default, opt-in scale refit, cooperative Viterbi acceleration, and cache/reader hardening
 
 Highlights since `v0.1.0-rc.1`:

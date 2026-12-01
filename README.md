@@ -12,6 +12,14 @@ HTR was inspired by exlr8 and builds on work by the ExLlamaV3/EXL3, QTIP, QuIP/Q
 
 [What's new in v0.2.0](#whats-new-in-v020) · [Findings & evidence](docs/EVIDENCE.md) · [How it works](docs/METHODOLOGY.md) · [Get started](docs/USAGE.md) · [Format specification](docs/FORMAT.md)
 
+## What's New in HTR v0.3.0
+
+- **Published Multi-Scale BF16 Self-Gen Calibration Schema** ([`docs/CALIBRATION_SCHEMA.md`](docs/CALIBRATION_SCHEMA.md), [`calibration/v0.3.0/`](calibration/v0.3.0/)):
+  - **100% verified unquantized BF16 self-generation** (`768` prompts across `13` buckets, `1,089,266` generated tokens, `0` failed / `0` looped, enforced via `teacher_cert`).
+  - **Multi-scale `2K` + `4K` + `8K` windows** (`1,024 x 2048` + `128 x 4096` + `32 x 8192` = **`2,883,584` total tokens**, `81,624` unique tokens) with **`44-52%` active assistant tokens at every scale**.
+  - **Full prompt templates, external/curated domain breakdown, and pack builder** (`build_v3_prompt_manifest.py`, `run_bf16_selfgen.py`, `build_v3_calib_and_eval_packs.py`, plus verified SHA-256 receipts).
+- **Encoder & Solver Upgrades** (rolled in from `htr-v021`): CurveTQ `intra_block_curv`, MaCa, `softp_sq_blend`, CUDA cooperative Viterbi, and chunked `k_screen`.
+
 ## What's new in v0.2.0
 
 `v0.2.0` upgrades the encoder's quality, speed, MoE calibration, and cache/reader safety while keeping the **HTR-W1 wire format and `rdna24` decoders 100% unchanged and backward-compatible**:

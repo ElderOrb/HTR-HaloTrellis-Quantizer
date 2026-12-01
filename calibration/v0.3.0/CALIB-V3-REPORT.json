@@ -1,0 +1,49 @@
+{
+  "version": "ernie55-htr-v3-calib",
+  "total_tokens": 2883584,
+  "uniq_tokens_all": 81624,
+  "uniq_tokens_2k": 77585,
+  "asst_frac": {
+    "2048": 0.5221,
+    "4096": 0.448,
+    "8192": 0.4419
+  },
+  "wiki_distinct_articles": 297,
+  "domains_2048": {
+    "code_tools": 112,
+    "agentic_hermes": 80,
+    "wiki_diverse_train": 80,
+    "ernie_bf16_code_visual": 220,
+    "ernie_bf16_code_agent_longtail": 34,
+    "zh": 56,
+    "executed_timezone_tool": 48,
+    "ernie_bf16_doc_qa8k_longtail": 22,
+    "reasoning_stem": 112,
+    "ernie_bf16_agent_kw": 106,
+    "prose_chat": 32,
+    "ernie_bf16_doc_qa_longtail": 34,
+    "ernie_bf16_code_visual_longtail": 24,
+    "ernie_bf16_zh": 40,
+    "multilingual": 24
+  },
+  "domains_4096": {
+    "executed_timezone_tool": 16,
+    "ernie_bf16_4k_doc_qa": 40,
+    "prose_zh_4k": 8,
+    "reasoning_self_4k": 8,
+    "ernie_bf16_4k_code_visual": 40,
+    "code_4k": 8,
+    "agentic_hermes_4k": 8
+  },
+  "domains_8192": {
+    "ernie_bf16_8k_code_agent": 16,
+    "ernie_bf16_8k_doc_qa": 16
+  },
+  "eval_overlap_rows": 165,
+  "sha256": {
+    "calib_2048.pt": "c509b18c1237575db02f8cb2878932757370ce95192e18f06ef92af635b3f7b6",
+    "calib_4096.pt": "ff45afbe069023451f442b8d0c989ee578c867db226b3bcdf81928d101204bc2",
+    "calib_8192.pt": "8570cad9664e75480bbb96a5b322a8dc426d81fe2298a18e8508886ec66957d7",
+    "eval_v3_extra.pt": "e5aefc17706c39e6407b5baa53358b1d0bdc9c66c6014f172fbaf0a96065732c"
+  }
+}
