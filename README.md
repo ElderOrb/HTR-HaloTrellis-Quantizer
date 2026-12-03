@@ -10,7 +10,7 @@ The goal is practical: **more model in memory, less weight traffic per generated
 
 HTR was inspired by exlr8 and builds on work by the ExLlamaV3/EXL3, QTIP, QuIP/QuIP#, and GPTQ/LDLQ authors. We gratefully acknowledge that foundation; our [lineage and technical differences](docs/LINEAGE.md) explain how HTR specializes the codebook, checkpoint format, and execution path for Strix Halo.
 
-[What's new in v0.3.0](#whats-new-in-v030) · [Calibration schema](docs/CALIBRATION_SCHEMA.md) · [Findings & evidence](docs/EVIDENCE.md) · [How it works](docs/METHODOLOGY.md) · [Get started](docs/USAGE.md) · [Format specification](docs/FORMAT.md) · [Research & references](docs/REFERENCES.md)
+[What's new in v0.3.0](#whats-new-in-v030) · [Calibration schema](docs/CALIBRATION_SCHEMA.md) · [Findings & evidence](docs/EVIDENCE.md) · [How it works](docs/METHODOLOGY.md) · [Get started](docs/USAGE.md) · [Format specification](docs/FORMAT.md) · [XDNA2 NPU (`SO4-3.00`)](docs/XDNA_SO4.md) · [Research & references](docs/REFERENCES.md)
 
 ## What's new in v0.3.0
 
@@ -44,6 +44,14 @@ To prove `HTR v0.3.0` end-to-end at frontier MoE scale, we quantized the full **
 - **Mean target K3 proxy error:** `0.00654` across all 42 MoE layers (`21,504` routed experts); **`lm_head` K5 proxy:** `0.00003` (`201,216 x 4,096`).
 - **Beats prior generations cleanly:** Recovers `v2`'s `code_4k` regression (`0.05546 -> 0.05257`), delivers the highest `agentic_hermes` top-1 agreement (`83.98%`) and cleanest `agentic_4k` perplexity (`1658.7` vs `v1` `2054.7` / `v2` `2096.5`), and matches `v2`'s exact `2.401` WikiText PPL while slashing WikiText calibration from `25%` (`78` articles) down to `7.8%` (`297` articles).
 - **Fits single-box AMD Strix Halo (128 GiB unified memory) at 1M context** with [`vLLM HTR`](https://github.com/HawgAuto/vllm-htr) alongside the bundled `5.14 GiB` 3-layer DSpark K2 speculative drafter.
+
+### AMD XDNA2 NPU Codec (`HTR-SO4` / `SO4-3.00`)
+
+HTR now also ships the **`SO4-3.00` (3.000 BPW)** sign-separated 4D trellis quantizer and AVX-512 Viterbi/LDLQ C accelerator for **AMD XDNA2 / AIE2P NPUs** (`htr/xdna_so4.py`, `htr/csrc/htr_xdna_viterbi.c`, [`docs/XDNA_SO4.md`](docs/XDNA_SO4.md)):
+
+- **Hardware-native `vldb.4x32` LUT:** `L=11` (`2,048` states, `16 KiB` duplicated-bank LUT), `K_shift=8`, `V=4` with 4 explicit sign bits (`(8+4)/4 = 3.000 BPW`), both-side RHT-128, 16-col Block-LDLQ + CurveTQ + GPTAQ, and a single unified weight slab shared bit-identically by decode and prefill.
+- **Zero-GPU CPU quantization:** Run `htr-quantize-xdna --model <hf_dir> --out <out_dir> --calib <corpus.txt> --export-unified` on CPU with automatic JIT compilation of `htr/csrc/htr_xdna_viterbi.c`.
+- **NPU serving runtime & published checkpoints:** Served zero-GPU on Strix Halo NPU via **[`HawgAuto/htr-xdna-server`](https://github.com/HawgAuto/htr-xdna-server)** with pre-quantized checkpoints [`hstolte/LFM3-1.7B-HTR-SO4`](https://huggingface.co/hstolte/LFM3-1.7B-HTR-SO4), [`hstolte/LFM3-Omni-2B-HTR-SO4`](https://huggingface.co/hstolte/LFM3-Omni-2B-HTR-SO4), and [`hstolte/d1-Omni-2B-HTR-SO4`](https://huggingface.co/hstolte/d1-Omni-2B-HTR-SO4).
 
 ## What's new in v0.2.0
 
@@ -117,6 +125,7 @@ All **131 CPU tests** run without a GPU and include a real matrix encode → saf
 | Area | Entry points |
 |---|---|
 | W1 packing, codebook, transforms, reference decoding | [`htr/wire.py`](htr/wire.py) · [Format](docs/FORMAT.md) |
+| XDNA2 NPU `SO4-3.00` codec, Viterbi C accelerator, slab packer | [`htr/xdna_so4.py`](htr/xdna_so4.py) · [`htr/csrc/htr_xdna_viterbi.c`](htr/csrc/htr_xdna_viterbi.c) · [XDNA SO4 Spec](docs/XDNA_SO4.md) |
 | Hessian-aware grouping, encoding, and scale refit | [`htr/encode.py`](htr/encode.py) · [`htr/scale_refit.py`](htr/scale_refit.py) · [Methodology](docs/METHODOLOGY.md) |
 | Reference and cooperative Viterbi search | [`htr/reference.py`](htr/reference.py) · [`htr/vit_v2.py`](htr/vit_v2.py) |
 | Checkpoint conversion, heads, and MoE/Q38 adapters | [`htr/quantize.py`](htr/quantize.py) · [`htr/lmhead.py`](htr/lmhead.py) · [`htr/encode_q38.py`](htr/encode_q38.py) · [`htr/moe_encode.py`](htr/moe_encode.py) |

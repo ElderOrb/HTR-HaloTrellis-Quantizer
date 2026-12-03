@@ -18,6 +18,7 @@ Repository = "https://github.com/HawgAuto/HTR"
 [project.scripts]
 htr-quantize = "htr.quantize:main"
 htr-lmhead = "htr.lmhead:main"
+htr-quantize-xdna = "htr.xdna_so4:main"
 
 [project.entry-points."vllm.general_plugins"]
 htr = "htr.vllm_plugin:register"
@@ -26,4 +27,4 @@ htr = "htr.vllm_plugin:register"
 include = ["htr*"]
 
 [tool.setuptools.package-data]
-htr = ["csrc/*.cpp", "csrc/*.cu"]
+htr = ["csrc/*.cpp", "csrc/*.cu", "csrc/*.c"]
