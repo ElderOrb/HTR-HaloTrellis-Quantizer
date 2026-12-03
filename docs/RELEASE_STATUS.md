@@ -1,6 +1,15 @@
 # HTR component status
 
-## v0.3.0 (Current)
+## v0.3.1 (Current): XDNA2 tooling
+
+- **NPU companion codec:** `SO4-3.00` is a sign-separated 4D trellis representation targeting AMD XDNA2 / AIE2P at 3.000 BPW for the packed weight slab. Auxiliary tensors and metadata are additional storage.
+- **CPU quantization CLI:** `htr-quantize-xdna` (`htr/xdna_so4.py`) with the JIT-compiled C Viterbi / LDLQ accelerator (`htr/csrc/htr_xdna_viterbi.c`).
+- **Export tooling:** Unified decode/prefill slabs, `vldb.4x32` LUT construction, checkpoint metadata, and optional multimodal weight export. See [format and usage](XDNA_SO4.md).
+- **Companion runtime:** [HTR-XDNA Server](https://github.com/HawgAuto/htr-xdna-server) owns NPU kernels and serving. Its XRT-independent execution path uses [HRX / Loom](https://github.com/ROCm/hrx-system) tooling and the native AMD runtime; it still requires the Linux `amdxdna` driver.
+- **Compatibility:** Additive tooling release. No changes to the existing `HTR-W1` format, `rdna24` decoders, or v0.3.0 calibration artifacts. SO4 checkpoints require the companion SO4 loader; they are not W1 checkpoints.
+- **Regression verification:** CPU-only `python -m unittest discover -s tests -v`: **142 tests run, 141 passed, 1 skipped**. All three `tests/test_xdna_so4.py` checks passed: LUT layout, C/NumPy Viterbi parity, and encode/pack/decode round trip. Server performance numbers are recorded by the companion project, not remeasured by this quantizer release.
+
+## v0.3.0
 
 - **Wire & Decoder Compatibility:** `HTR-W1` format and `rdna24` kernels are **100% unchanged and backward-compatible** with `v0.2.0` and `vllm-htr`.
 - **Multi-Scale BF16 Self-Gen Calibration Schema:** Full specification ([`docs/CALIBRATION_SCHEMA.md`](CALIBRATION_SCHEMA.md)) and reproducible 3-stage pipeline + verified receipts ([`calibration/v0.3.0/`](../calibration/v0.3.0/)) covering `2,883,584` tokens across `2K`/`4K`/`8K` windows (`768` prompts, `1,089,266` verified unquantized BF16 generated tokens, `44-52%` assistant fraction at every scale).
