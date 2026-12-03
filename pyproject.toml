@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "halo-trellis"
-version = "0.3.0"
-description = "HTR: Halo Trellis weight quantization and encoder for Strix Halo research"
+version = "0.3.1"
+description = "HTR: low-bit trellis quantization for AMD Strix Halo GPUs and XDNA2 NPUs"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}

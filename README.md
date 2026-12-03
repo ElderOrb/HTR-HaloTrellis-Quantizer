@@ -1,8 +1,10 @@
 ![Halo Trellis: a copper path woven through a sculptural trellis halo. More model. Fewer weight bytes.](media/hero.png)
 
-# HTR — Halo Trellis (`v0.3.0`)
+# HTR — Halo Trellis (`v0.3.1`)
 
-**HTR v0.3.0 — Precision low-bit trellis quantization & multi-scale MoE calibration built for AMD Strix Halo.**
+**More model. Fewer bytes. Now on the NPU.**
+
+**HTR v0.3.1 — Precision low-bit trellis quantization for AMD Strix Halo GPUs and XDNA2 NPUs.**
 
 HTR combines Hessian-aware encoding, rotated trellis quantization, and hardware-oriented GPU kernels to preserve model fidelity while storing and moving fewer weight bytes. It brings the codec, encoder, packed format, and execution path together around the Radeon 8060S's shared-memory architecture.
 
@@ -10,7 +12,24 @@ The goal is practical: **more model in memory, less weight traffic per generated
 
 HTR was inspired by exlr8 and builds on work by the ExLlamaV3/EXL3, QTIP, QuIP/QuIP#, and GPTQ/LDLQ authors. We gratefully acknowledge that foundation; our [lineage and technical differences](docs/LINEAGE.md) explain how HTR specializes the codebook, checkpoint format, and execution path for Strix Halo.
 
-[What's new in v0.3.0](#whats-new-in-v030) · [Calibration schema](docs/CALIBRATION_SCHEMA.md) · [Findings & evidence](docs/EVIDENCE.md) · [How it works](docs/METHODOLOGY.md) · [Get started](docs/USAGE.md) · [Format specification](docs/FORMAT.md) · [XDNA2 NPU (`SO4-3.00`)](docs/XDNA_SO4.md) · [Research & references](docs/REFERENCES.md)
+[What's new in v0.3.1](#whats-new-in-v031) · [Calibration schema](docs/CALIBRATION_SCHEMA.md) · [Findings & evidence](docs/EVIDENCE.md) · [How it works](docs/METHODOLOGY.md) · [Get started](docs/USAGE.md) · [Format specification](docs/FORMAT.md) · [XDNA2 NPU (`SO4-3.00`)](docs/XDNA_SO4.md) · [Research & references](docs/REFERENCES.md)
+
+## What's new in v0.3.1
+
+**The XDNA tooling release.** HTR brings hardware-native **3.000 BPW `SO4-3.00`** quantization to AMD XDNA2 / AIE2P NPUs, alongside the existing GPU-oriented `HTR-W1` codec.
+
+- **Quantize without a GPU:** `htr-quantize-xdna` combines a CPU encoder with an automatically compiled AVX-512 Viterbi / LDLQ C accelerator.
+- **Pack once, serve prefill and decode:** A unified `weights_so4.bin` slab, hardware-native `vldb.4x32` lookup table, and explicit checkpoint metadata target the AIE2P execution path.
+- **Go from weights to an API:** Export checkpoints for **[HTR-XDNA Server](https://github.com/HawgAuto/htr-xdna-server)**, the XRT-independent, zero-GPU text / multimodal / Decisions API server. Its NPU kernels and native runtime use **[HRX / Loom tooling](https://github.com/ROCm/hrx-system)**.
+- **Start with ready-made models:** Published LFM3-1.7B, LFM3-Omni-2B, and d1-Omni-2B SO4 checkpoints are linked in the [XDNA format and usage guide](docs/XDNA_SO4.md).
+- **Keep existing GPU checkpoints:** `SO4-3.00` is a separate companion format, not a change to `HTR-W1` or the `rdna24` decoders. The v0.3.0 encoder and calibration improvements remain available.
+
+```bash
+htr-quantize-xdna --model /path/to/model --out /path/to/model-HTR-SO4 \
+  --calib /path/to/calibration.txt --export-unified
+```
+
+**This repository quantizes; the [companion server](https://github.com/HawgAuto/htr-xdna-server) serves.** Kernel generators, API routes, runtime scheduling, and server benchmarks belong there. See [release status](docs/RELEASE_STATUS.md) for the version boundaries.
 
 ## What's new in v0.3.0
 
@@ -116,9 +135,9 @@ python -m unittest discover -s tests -v
 python -m htr.quantize --help
 ```
 
-All **131 CPU tests** run without a GPU and include a real matrix encode → safetensors → reopen → decode round trip. [Usage](docs/USAGE.md) covers the matrix API, checkpoint encoding, calibration, output heads, and architecture-specific adapters.
+The CPU regression tests run without a GPU and include a real matrix encode → safetensors → reopen → decode round trip. [Usage](docs/USAGE.md) covers the matrix API, checkpoint encoding, calibration, output heads, and architecture-specific adapters.
 
-**Current release: v0.2.0.** The repository includes experimental packed-linear/vLLM integration; a supported HTR loader is required for model serving. See [component status](docs/RELEASE_STATUS.md) for the verified paths and native-runtime work. Model weights and calibration datasets are not bundled.
+**Current release: v0.3.1.** The repository includes experimental packed-linear/vLLM integration; a supported HTR loader is required for model serving. See [component status](docs/RELEASE_STATUS.md) for the verified paths and native-runtime work. Model weights and calibration datasets are not bundled.
 
 ## Explore the implementation
 
