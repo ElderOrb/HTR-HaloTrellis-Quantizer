@@ -582,7 +582,6 @@ def make_rope_tables(seq_len: int, head_dim: int, theta: float, partial_factor: 
     if rope_style == "slice":
         rope_dim = int(partial_factor * head_dim)
         rope_dim -= rope_dim % 2
-        rhalf = rope_dim // 2
         inv_freq = 1.0 / (theta ** (np.arange(0, rope_dim, 2, dtype=np.float32) / rope_dim))
         freqs = np.outer(pos, inv_freq)
         emb = np.concatenate([freqs, freqs], axis=-1)
@@ -788,9 +787,9 @@ def main() -> None:
 
     reader = SafeTensorsReader(args.model)
     prefix = "model."
-    if not reader.has("model.embed_tokens.weight"):
+    if not (reader.has("model.embed_tokens.weight") or reader.has("model.embedding.weight")):
         for cand in ("language_model.model.", "model.language_model.", "llm.model."):
-            if reader.has(cand + "embed_tokens.weight"):
+            if reader.has(cand + "embed_tokens.weight") or reader.has(cand + "embedding.weight"):
                 prefix = cand
                 break
     print(f"  Weight prefix: '{prefix}'", flush=True)
@@ -817,9 +816,11 @@ def main() -> None:
                 rp = {"rope_theta": tcfg.get("rope_theta", 1000000.0), "partial_rotary_factor": 1.0}
             pf = float(rp.get("partial_rotary_factor", 1.0))
             rope_cache[lt] = make_rope_tables(S, head_dim, float(rp["rope_theta"]), pf, rope_style=rope_style)
-            rope_rot_by_type[lt] = int(pf * head_dim) if rope_style == "slice" else head_dim
+            rope_rot_by_type[lt] = int(rope_cache[lt][0].shape[-1])
 
     embed_key = _first_present(reader, prefix + "embed_tokens.weight", prefix + "embedding.weight")
+    if embed_key is None:
+        raise KeyError(f"Could not find embedding weight under prefix '{prefix}' (tried embed_tokens.weight, embedding.weight)")
     X_fp = reader.load_embed_rows_f32(embed_key, tok_mat)
     X_q = X_fp.copy()
 
